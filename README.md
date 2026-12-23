@@ -22,10 +22,12 @@ Elle lit aussi tes jeux PS1 en fichiers (sauvegardes de tes propres disques).
 
 ### Installation
 
-1. Télécharger `Disc2Play-v01.03.pkg` dans les [Releases](https://github.com/PapaGeekLab/Disc2Play-Orbis/releases), puis l'installer avec l'installateur de paquets de la PS4 jailbreakée.
+1. Télécharger `Disc2Play-v01.05.pkg` dans les [Releases](https://github.com/PapaGeekLab/Disc2Play-Orbis/releases), puis l'installer avec l'installateur de paquets de la PS4 jailbreakée.
 2. Lancer **Disc2Play** une fois : il crée `/data/disc2play/`.
 3. Facultatif mais conseillé : copier **le BIOS de ta PS1** (par exemple `scph5501.bin`, `scph5502.bin`, `scph1001.bin`) dans `/data/disc2play/bios/`. Sans BIOS, l'émulateur utilise son BIOS intégré : la plupart des jeux marchent, certains refusent.
 4. Pour les jeux en fichiers : les copier (par FTP) dans `/data/disc2play/jeux/`.
+
+Les menus sont en français si la PS4 est réglée en français, sinon en anglais (depuis la v01.04 ; la v01.05 se souvient du dernier jeu lancé).
 
 | Dossier | Contenu |
 |---|---|
@@ -92,10 +94,12 @@ It also plays your PS1 games as files (backups of your own discs).
 
 ### Install
 
-1. Download `Disc2Play-v01.03.pkg` from the [Releases](https://github.com/PapaGeekLab/Disc2Play-Orbis/releases), then install it with the package installer of your jailbroken PS4.
+1. Download `Disc2Play-v01.05.pkg` from the [Releases](https://github.com/PapaGeekLab/Disc2Play-Orbis/releases), then install it with the package installer of your jailbroken PS4.
 2. Start **Disc2Play** once: it creates `/data/disc2play/`.
 3. Optional but recommended: copy **your PS1 BIOS** (e.g. `scph5501.bin`, `scph5502.bin`, `scph1001.bin`) to `/data/disc2play/bios/`. Without it, the built-in HLE BIOS is used: most games work, some refuse.
 4. Game files go (via FTP) to `/data/disc2play/jeux/`.
+
+The menus are in English, or in French when the PS4 system language is French (since v01.04; v01.05 remembers the last game launched).
 
 Saves: memory cards in `/data/disc2play/psx/cartes/`, quick saves in `/data/disc2play/psx/etats/`, log in `/data/disc2play/log.txt`.
 

@@ -5,7 +5,7 @@
 # Usage:  .\build.ps1 -PcsxRearmed C:\src\pcsx_rearmed -Miniz C:\src\miniz
 param([string]$PcsxRearmed = "$PSScriptRoot\externe\pcsx_rearmed", [string]$Miniz = "$PSScriptRoot\externe\miniz")
 $ErrorActionPreference = 'Stop'
-$TITLE = 'Disc2Play'; $VERSION = '01.03'; $TITLE_ID = 'PSXD00001'; $CONTENT_ID = 'IV0000-PSXD00001_00-DISC2PLAY0000000'
+$TITLE = 'Disc2Play'; $VERSION = '01.05'; $TITLE_ID = 'PSXD00001'; $CONTENT_ID = 'IV0000-PSXD00001_00-DISC2PLAY0000000'
 
 $here = $PSScriptRoot
 $OO   = if ($env:OO_PS4_TOOLCHAIN) { $env:OO_PS4_TOOLCHAIN } else { 'C:\OpenOrbis' }

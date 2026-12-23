@@ -187,6 +187,13 @@
 #define CONSOLE_NOM "NES"
 #endif
 #define TAG CONSOLE_NOM " "                         // préfixe des lignes du journal
+// Langue : l'appli à part (Disc2Play) parle français si la PS4 est en français, sinon anglais.
+#if defined(PS1_DISQUE)
+static bool g_anglais = false;
+#define LG(fr, en) (g_anglais ? (en) : (fr))
+#else
+#define LG(fr, en) (fr)
+#endif
 static const char *DOSSIER_CONSOLE = DOSSIER_DATA "/" CONSOLE_ID;
 static struct retro_system_info g_sys;              // ce que le cœur accepte (extensions, besoin du fichier)
 
@@ -211,8 +218,24 @@ static bool accepteParCoeur(const char *nom)
     return false;
 }
 
+#if defined(CONSOLE_MD) || defined(CONSOLE_PCE)
+// Sega CD / PC Engine CD dans le lecteur USB (22/12/2026) : cd-usb-vfs.c prête au cœur un faux « disque.cue ».
+extern "C" int cdusb_ouvrir(void);
+extern "C" int cdusb_vfs(struct retro_vfs_interface_info *info);
+extern "C" void cdusb_log(const char *msg) { LOG(TAG "%s", msg); }
+static bool g_lecteurUsb = false;
+#endif
+
 static bool chargerRom(const char *chemin)
 {
+#if defined(CONSOLE_MD) || defined(CONSOLE_PCE)
+    if (finitPar(chemin, ".cdrom")) {
+        snprintf(g_romName, sizeof g_romName, "Disque dans le lecteur");
+        if (cdusb_ouvrir() != 0) { LOG(TAG "lecteur USB : pas de disque lisible"); return false; }
+        g_lecteurUsb = true;
+        return true;
+    }
+#endif
 #if defined(CONSOLE_ARCADE) || defined(CONSOLE_PSX)
     // FinalBurn Neo et PCSX ReARMed lisent eux-mêmes le fichier (arcade : plusieurs puces par jeu ; PS1 : disque .chd de
     // plusieurs centaines de Mo, trop gros pour la mémoire) : on ne leur donne que le chemin.
@@ -262,6 +285,9 @@ static bool chargerRom(const char *chemin)
 static char g_cheminCoeur[400];
 static const char *cheminPourCoeur(const char *chemin)
 {
+#if defined(CONSOLE_MD) || defined(CONSOLE_PCE)
+    if (g_lecteurUsb) { LOG(TAG "jeu lu sur le lecteur CD USB"); return "/lecteur-usb/disque.cue"; }
+#endif
 #if defined(CONSOLE_PSX)
     // « Disque dans le lecteur » : petit fichier .cdrom ; le cœur lit alors le vrai CD du lecteur USB (psx-cdrom-ps4.c)
     if (finitPar(chemin, ".cdrom")) { LOG(TAG "jeu lu sur le lecteur CD USB"); return "cdrom:"; }
@@ -714,6 +740,10 @@ static bool environnement(unsigned cmd, void *data)
         case RETRO_ENVIRONMENT_SET_GEOMETRY:            // nouvelles proportions (changement de mode du jeu)
             if (data) g_aspect = ((const struct retro_game_geometry *)data)->aspect_ratio;
             return true;
+#if defined(CONSOLE_MD) || defined(CONSOLE_PCE)
+        case RETRO_ENVIRONMENT_GET_VFS_INTERFACE:       // seulement pour le disque du lecteur USB ; sinon le cœur garde les siennes
+            return g_lecteurUsb && cdusb_vfs((struct retro_vfs_interface_info *)data);
+#endif
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
             ((struct retro_log_callback *)data)->log = logCoeur; return true;
         case RETRO_ENVIRONMENT_GET_CAN_DUPE:
@@ -826,21 +856,21 @@ static void menuEnJeu(int &frame)
     }
     LOG(TAG "menu en jeu");
     enum { M_REPRENDRE, M_SAUVER, M_CHARGER, M_RECOMMENCER, M_DISQUE, M_IMAGE, M_FILTRE, M_BOUTONS, M_QUITTER, M_NB };
-    static const char *libelles[M_NB] = { "Reprendre", "Sauvegarde rapide", "Charger la sauvegarde", "Recommencer", "", "", "", "", "Quitter le jeu" };
+    static const char *libelles[M_NB] = { LG("Reprendre","Resume"), LG("Sauvegarde rapide","Quick save"), LG("Charger la sauvegarde","Load save"), LG("Recommencer","Restart"), "", "", "", "", LG("Quitter le jeu","Quit game") };
     unsigned nbDisques = (g_aDisque && g_disque.get_num_images) ? g_disque.get_num_images() : 0;
     bool disques = nbDisques > 1;                    // la ligne n'apparaît que pour un jeu à plusieurs disques/disquettes
-    static const char *nomsImage[3]   = { "Pixels parfaits", "Format d'origine", "Plein écran 16:9" };
-    static const char *nomsFiltre[3]  = { "Net", "Adouci", "Lignes de télé" };
+    static const char *nomsImage[3]   = { LG("Pixels parfaits","Pixel perfect"), LG("Format d'origine","Original aspect"), LG("Plein écran 16:9","Full screen 16:9") };
+    static const char *nomsFiltre[3]  = { LG("Net","Sharp"), LG("Adouci","Smooth"), LG("Lignes de télé","TV scanlines") };
 #if defined(CONSOLE_SNES) || defined(CONSOLE_MD) || defined(CONSOLE_ARCADE) || defined(CONSOLE_PSX)
-    static const char *nomsBoutons[2] = { "Normaux", "Croix et Rond inversés" };
+    static const char *nomsBoutons[2] = { LG("Normaux","Normal"), LG("Croix et Rond inversés","Cross and Circle swapped") };
 #else
     static const char *nomsBoutons[2] = { "Normaux", "A et B inversés" };
 #endif
     struct stat st;
     bool aEtat = stat(g_cheminEtat, &st) == 0;
-    char quand[64] = "Aucune sauvegarde pour ce jeu";
+    char quand[64]; snprintf(quand, sizeof quand, "%s", LG("Aucune sauvegarde pour ce jeu", "No save for this game"));
     if (aEtat) { struct tm t; time_t m = st.st_mtime; localtime_r(&m, &t);
-        snprintf(quand, sizeof quand, "Sauvegarde du %02d/%02d à %02d:%02d", t.tm_mday, t.tm_mon + 1, t.tm_hour, t.tm_min); }
+        snprintf(quand, sizeof quand, LG("Sauvegarde du %02d/%02d à %02d:%02d", "Saved on %02d/%02d at %02d:%02d"), t.tm_mday, t.tm_mon + 1, t.tm_hour, t.tm_min); }
     int sel = M_REPRENDRE;
     uint32_t avant = 0xFFFFFFFFu;                     // tout doit être relâché avant d'agir
     const char *message = "";
@@ -856,7 +886,7 @@ static void menuEnJeu(int &frame)
             if (sel == M_IMAGE)   g_regImage   = (g_regImage + 3 + sens) % 3;
             if (sel == M_FILTRE)  g_regFiltre  = (g_regFiltre + 3 + sens) % 3;
             if (sel == M_BOUTONS) g_regBoutons = (g_regBoutons + 2 + sens) % 2;
-            message = sauverReglages() ? "Réglage gardé pour toute la console " CONSOLE_NOM : "Le réglage n'a pas pu être gardé";
+            message = sauverReglages() ? LG("Réglage gardé pour toute la console " CONSOLE_NOM, "Setting kept for all " CONSOLE_NOM " games") : LG("Le réglage n'a pas pu être gardé", "The setting could not be kept");
             g_dernierW = 0;                           // l'image sera recalculée (et les bords effacés) à la reprise
             nouv &= ~ORBIS_PAD_BUTTON_CROSS;
         }
@@ -868,18 +898,18 @@ static void menuEnJeu(int &frame)
             if (ok && g_disque.set_image_index) ok = g_disque.set_image_index(i);
             if (g_disque.set_eject_state) g_disque.set_eject_state(false);
             LOG(TAG "disque %u / %u : %s", i + 1, nbDisques, ok ? "ok" : "ECHEC");
-            static char m[64]; snprintf(m, sizeof m, ok ? "Disque %u inséré" : "Le disque %u n'a pas pu être inséré", i + 1);
+            static char m[64]; snprintf(m, sizeof m, ok ? LG("Disque %u inséré","Disc %u inserted") : LG("Le disque %u n'a pas pu être inséré","Disc %u could not be inserted"), i + 1);
             message = m;
             nouv &= ~ORBIS_PAD_BUTTON_CROSS;
         }
         if (nouv & ORBIS_PAD_BUTTON_CROSS) {
             if (sel == M_REPRENDRE) break;
-            if (sel == M_SAUVER) { annoncer(sauverEtat() ? "Partie sauvegardée" : "La sauvegarde n'a pas marché", frame); break; }
+            if (sel == M_SAUVER) { annoncer(sauverEtat() ? LG("Partie sauvegardée","Game saved") : LG("La sauvegarde n'a pas marché","Save failed"), frame); break; }
             if (sel == M_CHARGER) {
-                if (!aEtat) message = "Pas encore de sauvegarde pour ce jeu";
-                else { annoncer(chargerEtat() ? "Sauvegarde chargée" : "Le chargement n'a pas marché", frame); break; }
+                if (!aEtat) message = LG("Pas encore de sauvegarde pour ce jeu", "No save for this game yet");
+                else { annoncer(chargerEtat() ? LG("Sauvegarde chargée","Save loaded") : LG("Le chargement n'a pas marché","Load failed"), frame); break; }
             }
-            if (sel == M_RECOMMENCER) { retro_reset(); annoncer("Partie recommencée", frame); break; }
+            if (sel == M_RECOMMENCER) { retro_reset(); annoncer(LG("Partie recommencée","Game restarted"), frame); break; }
             if (sel == M_QUITTER) { retro_unload_game(); retro_deinit(); quitter("menu en jeu"); }
         }
         // dessin : le jeu figé derrière, un panneau au milieu
@@ -895,16 +925,16 @@ static void menuEnJeu(int &frame)
                 if (i == sel) fillRect(600, y, 720, 58, rgb(58, 123, 255));
                 int c = grise ? 120 : 255;
                 char t[96];
-                if (i == M_DISQUE)       snprintf(t, sizeof t, "<  Disque : %u / %u  >", (g_disque.get_image_index ? g_disque.get_image_index() : 0) + 1, nbDisques);
-                else if (i == M_IMAGE)   snprintf(t, sizeof t, "<  Image : %s  >", nomsImage[g_regImage]);
-                else if (i == M_FILTRE)  snprintf(t, sizeof t, "<  Filtre : %s  >", nomsFiltre[g_regFiltre]);
-                else if (i == M_BOUTONS) snprintf(t, sizeof t, "<  Boutons : %s  >", nomsBoutons[g_regBoutons]);
+                if (i == M_DISQUE)       snprintf(t, sizeof t, LG("<  Disque : %u / %u  >","<  Disc: %u / %u  >"), (g_disque.get_image_index ? g_disque.get_image_index() : 0) + 1, nbDisques);
+                else if (i == M_IMAGE)   snprintf(t, sizeof t, LG("<  Image : %s  >","<  Picture: %s  >"), nomsImage[g_regImage]);
+                else if (i == M_FILTRE)  snprintf(t, sizeof t, LG("<  Filtre : %s  >","<  Filter: %s  >"), nomsFiltre[g_regFiltre]);
+                else if (i == M_BOUTONS) snprintf(t, sizeof t, LG("<  Boutons : %s  >","<  Buttons: %s  >"), nomsBoutons[g_regBoutons]);
                 else snprintf(t, sizeof t, "%s", libelles[i]);
                 drawTextCentered(g_faceSmall, t, y + 41, c, c, c);
             }
             drawTextCentered(g_faceTiny, message[0] ? message : quand, 880, 200, 200, 210);
-            drawTextCentered(g_faceTiny, "Croix : choisir     Gauche / Droite : changer un réglage", 940, 230, 230, 230);
-            drawTextCentered(g_faceTiny, "Rond ou pavé tactile : reprendre", 985, 230, 230, 230);
+            drawTextCentered(g_faceTiny, LG("Croix : choisir     Gauche / Droite : changer un réglage", "Cross: select     Left / Right: change a setting"), 940, 230, 230, 230);
+            drawTextCentered(g_faceTiny, LG("Rond ou pavé tactile : reprendre", "Circle or touchpad: resume"), 985, 230, 230, 230);
         }
         videoFlip(++frame);
     }
@@ -1052,6 +1082,16 @@ static const char *accueilDisque(bool auRetour)
     char titre[40] = "";
     const int nb = (int)jeux.size(), VISIBLES = 9;
     int zone = nb > 0 ? 1 : 0, sel = 0, haut = 0, tenu = 0;   // zone 0 = disque, 1 = jeux en fichiers
+    // Dernier jeu en fichier lancé (22/12/2026) : on revient dessus dans la liste.
+    {
+        char dernier[512] = "";
+        FILE *f = fopen(DOSSIER_DATA "/dernier-jeu.txt", "r");
+        if (f) { if (!fgets(dernier, sizeof dernier, f)) dernier[0] = 0; fclose(f); }
+        dernier[strcspn(dernier, "\r\n")] = 0;
+        for (int i = 0; dernier[0] && i < nb; i++) if (jeux[i] == dernier) { sel = i; break; }
+        if (sel >= VISIBLES) haut = sel - VISIBLES / 2;
+        if (haut > nb - VISIBLES) haut = nb - VISIBLES > 0 ? nb - VISIBLES : 0;
+    }
     uint32_t avant = 0xFFFFFFFFu;            // boutons tenus au lancement : ignorés
     for (int frame = 1;; frame++) {
         pthread_mutex_lock(&g_lMtx); etat = g_lEtat; snprintf(titre, sizeof titre, "%s", g_lTitre); pthread_mutex_unlock(&g_lMtx);
@@ -1079,6 +1119,7 @@ static const char *accueilDisque(bool auRetour)
             else if (zone == 1 && nb > 0) {
                 snprintf(chemin, sizeof chemin, DOSSIER_DATA "/jeux/%s", jeux[sel].c_str());
                 LOG(TAG "accueil : lancement du fichier %s", chemin);
+                if (FILE *f = fopen(DOSSIER_DATA "/dernier-jeu.txt", "w")) { fprintf(f, "%s\n", jeux[sel].c_str()); fclose(f); }
                 finir(); return chemin;
             }
         }
@@ -1092,25 +1133,25 @@ static const char *accueilDisque(bool auRetour)
         // zone gauche : le disque
         const int cx = 500;
         cadre(150, 230, 700, 700, 4, zone == 0 ? bleu : gris);
-        texteCentreEn(g_faceTiny, "Disque dans le lecteur", cx, 290, zone == 0 ? 255 : 160, zone == 0 ? 255 : 160, zone == 0 ? 255 : 180);
+        texteCentreEn(g_faceTiny, LG("Disque dans le lecteur","Disc in the drive"), cx, 290, zone == 0 ? 255 : 160, zone == 0 ? 255 : 160, zone == 0 ? 255 : 180);
         dessinerDisque(cx, 545, 200, etat == 2 ? frame * 0.05 : 0.6);
         const char *l1, *l2 = "";
         char ligne[96];
         switch (etat) {
-            case -2: l1 = "Recherche du lecteur…"; break;
-            case -1: l1 = "Branche un lecteur CD USB"; break;
-            case 0:  l1 = "Mets un disque PlayStation"; break;
-            case 1:  l1 = "Ce n'est pas un jeu PlayStation"; l2 = "Croix : l'ouvrir quand même (CD audio)"; break;
+            case -2: l1 = LG("Recherche du lecteur…","Looking for the drive…"); break;
+            case -1: l1 = LG("Branche un lecteur CD USB","Plug in a USB CD drive"); break;
+            case 0:  l1 = LG("Mets un disque PlayStation","Insert a PlayStation disc"); break;
+            case 1:  l1 = LG("Ce n'est pas un jeu PlayStation","This is not a PlayStation game"); l2 = LG("Croix : l'ouvrir quand même (CD audio)","Cross: open it anyway (audio CD)"); break;
             default:
-                snprintf(ligne, sizeof ligne, "%s", titre[0] ? titre : "Jeu PlayStation"); l1 = ligne;
-                l2 = compte > 0 ? "Lancement…" : "Croix : jouer"; break;
+                snprintf(ligne, sizeof ligne, "%s", titre[0] ? titre : LG("Jeu PlayStation","PlayStation game")); l1 = ligne;
+                l2 = compte > 0 ? LG("Lancement…","Starting…") : LG("Croix : jouer","Cross: play"); break;
         }
         texteCentreEn(g_faceSmall, l1, cx, 830, 255, 255, 255);
         if (l2[0] && (zone == 0 || compte > 0)) texteCentreEn(g_faceTiny, l2, cx, 885, 200, 210, 255);
         // zone droite : les jeux en fichiers
         const int x0 = 1000, lw = 780, y0 = 320, lh = 62;
         cadre(960, 230, 860, 700, 4, zone == 1 ? bleu : gris);
-        drawText(g_faceTiny, "Jeux en fichiers", x0, 290, zone == 1 ? 255 : 160, zone == 1 ? 255 : 160, zone == 1 ? 255 : 180);
+        drawText(g_faceTiny, LG("Jeux en fichiers","Game files"), x0, 290, zone == 1 ? 255 : 160, zone == 1 ? 255 : 160, zone == 1 ? 255 : 180);
         for (int k = 0; k < VISIBLES && haut + k < nb; k++) {
             int i = haut + k, y = y0 + k * lh;
             if (i == sel) fillRect(x0 - 20, y, lw, lh - 6, zone == 1 ? bleu : gris);
@@ -1120,17 +1161,17 @@ static const char *accueilDisque(bool auRetour)
             drawText(g_faceTiny, n.c_str(), x0, y + 42, 255, 255, 255);
         }
         if (nb == 0) {
-            drawText(g_faceTiny, "Pas encore de jeux en fichiers.", x0, y0 + 42, 170, 170, 190);
-            drawText(g_faceTiny, "Copie tes sauvegardes de jeux", x0, y0 + lh + 42, 170, 170, 190);
-            drawText(g_faceTiny, "(.chd, .cue/.bin, .pbp, .m3u) dans", x0, y0 + 2 * lh + 42, 170, 170, 190);
-            drawText(g_faceTiny, "/data/disc2play/jeux (par FTP).", x0, y0 + 3 * lh + 42, 170, 170, 190);
+            drawText(g_faceTiny, LG("Pas encore de jeux en fichiers.","No game files yet."), x0, y0 + 42, 170, 170, 190);
+            drawText(g_faceTiny, LG("Copie tes sauvegardes de jeux","Copy your own game backups"), x0, y0 + lh + 42, 170, 170, 190);
+            drawText(g_faceTiny, LG("(.chd, .cue/.bin, .pbp, .m3u) dans","(.chd, .cue/.bin, .pbp, .m3u) to"), x0, y0 + 2 * lh + 42, 170, 170, 190);
+            drawText(g_faceTiny, LG("/data/disc2play/jeux (par FTP).","/data/disc2play/jeux (via FTP)."), x0, y0 + 3 * lh + 42, 170, 170, 190);
         } else if (nb > VISIBLES) {
             char t[40]; snprintf(t, sizeof t, "%d / %d", sel + 1, nb);
             drawText(g_faceTiny, t, x0 + lw - 160, y0 + VISIBLES * lh + 20, 150, 160, 200);
         }
-        drawTextCentered(g_faceTiny, "Gauche : disque     Droite : jeux en fichiers     Croix : jouer     En jeu, pavé tactile : pause",
+        drawTextCentered(g_faceTiny, LG("Gauche : disque     Droite : jeux en fichiers     Croix : jouer     En jeu, pavé tactile : pause", "Left: disc     Right: game files     Cross: play     In game, touchpad: pause"),
                          995, 200, 200, 215);
-        if (!bios) drawTextCentered(g_faceTiny, "Sans BIOS dans /data/disc2play/bios : BIOS intégré (certains jeux peuvent refuser)",
+        if (!bios) drawTextCentered(g_faceTiny, LG("Sans BIOS dans /data/disc2play/bios : BIOS intégré (certains jeux peuvent refuser)", "No BIOS in /data/disc2play/bios: built-in BIOS (some games may refuse)"),
                                     1045, 150, 150, 170);
         videoFlip(frame);
     }
@@ -1149,6 +1190,10 @@ int main(int argc, char **argv)
 
     if (!videoInit() || !padInit()) { LOG(TAG "echec ecran/manette"); quitter("echec init"); }
     sceSystemServiceHideSplashScreen();
+#if defined(PS1_DISQUE)
+    { int32_t langue = 2; if (sceSystemServiceParamGetInt(1 /* langue */, &langue) == 0) g_anglais = (langue != 2 /* français */);
+      LOG(TAG "langue de la console %d -> %s", (int)langue, g_anglais ? "anglais" : "francais"); }
+#endif
     for (int i = 0; i < 2; i++) { memset(g_fb[i], 0, (size_t)W * H * 4); }   // fond noir
 
 #if defined(PS1_DISQUE)
